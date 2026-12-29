@@ -12,34 +12,33 @@
   <p><a href="https://magna-nz.github.io/redis-lens/"><strong>Documentation</strong></a></p>
 </div>
 
-redis-lens lists your keys and shows their values, finds the keys and key patterns that use the most memory, and shows live server stats, connected clients, the slow log and Pub/Sub messages.
-You can also run commands and edit keys from it.
+See what's in your Redis or Valkey, from your terminal or a web page on your own machine.
 
-It runs in the terminal, and the same program serves a web dashboard on 127.0.0.1 that only you can open.
-The dashboard has every screen the terminal has: connections, browsing and editing keys and values, bulk actions, Streams, Search, the analysis, the server, Pub/Sub and the command line.
-
-Connections marked as production are read-only unless you turn writes on.
+- **Browse** key patterns, keys and values side by side
+- **Find** what uses the memory and what never expires
+- **Watch** live stats, clients, the slow log and Pub/Sub
+- **Stay safe:** production is read-only until you turn writes on
 
 <div align="center">
-  <img src="docs/demo.gif" alt="redis-lens in the terminal: browsing key patterns and a value, then the Server panel and the command line" width="900">
+  <img src="docs/demo.gif" alt="redis-lens in the terminal: connecting to the demo Redis, Overview, analyzing the keys, Browse with patterns, a pattern's keys and a value side by side, the Actions menu, Go to opening the Slow log, and the keys sheet" width="900">
   <p><em>In the terminal</em></p>
-  <img src="docs/dashboard.gif" alt="The redis-lens dashboard in a browser: connecting, the Overview, the Server clients, slow log and Monitor, a Pub/Sub tail, the command line, and the light theme" width="900">
+  <img src="docs/dashboard.gif" alt="The redis-lens dashboard in a browser: connecting from the connection menu, Overview, Browse with a pattern, its keys and a value side by side, Go to opening the Slow log, the command line drawer, the keys sheet and the light theme" width="900">
   <p><em>In the browser</em></p>
 </div>
 
 ## What you can do
 
-- **Find any key:** `ctrl-f` from any screen searches the whole server by name or pattern.
+- **Find any key:** `ctrl-f` from any screen (in the browser, `/` in Go to) searches the whole server by name or pattern with `SCAN`.
 - **Browse keys and values:** every Redis type, plus JSON, streams and module types, decoded as JSON, MessagePack, hex and more.
-- **See what uses memory:** keys grouped into patterns like `user:{id}:cart`, with big keys, hot keys and keys that never expire.
-- **Watch the server:** live stats, clients, the slow log, `MONITOR` and Pub/Sub.
-- **Run commands:** a command line with completion and help, and replies as text, a table or JSON.
-- **Edit data:** add, edit, expire and delete keys. Production profiles are read-only unless you allow writes.
+- **See what uses memory:** `a` groups the keys into patterns, with big keys, hot keys and keys that never expire. Overview lists what to look at.
+- **Watch the server:** live figures, clients, the slow log, `MONITOR` and Pub/Sub.
+- **Run commands:** `:` opens a command line with completion and help, and replies as text, a table or JSON.
+- **Edit data:** add, edit, expire, rename and delete keys, fields and elements, and expire or delete every key of a pattern after a dry run.
 - **Connect to anything:** ACL users, TLS, cluster, Sentinel, SSH tunnels, cloud IAM sign-in and Docker discovery.
   Passwords stay in the OS keychain.
 - **Check it in CI:** save snapshots, compare them over time, and fail a build on rules you set.
-- **Use it in a browser:** a web dashboard on your own computer with every screen the terminal has: connections, keys and values (with edits and bulk actions), Streams, Search, the analysis, the server, Pub/Sub and the command line.
-  It follows the same rules as the terminal: read-only production, writes asked about, passwords only in the keychain.
+- **Use it in a browser:** `ctrl-o` opens the dashboard, with every screen the terminal has and the same rules: read-only production, writes through the gate, passwords only in the keychain.
+  The connection, its access, the database and the node are switched from the bar at the top.
 
 ## Install
 
@@ -60,12 +59,12 @@ Or download a binary for macOS, Linux or Windows from [GitHub Releases](https://
 
 ```sh
 redis-lens conn add local --url redis://localhost:6379
-redis-lens              # the terminal UI; press ? for every key, ctrl-o to open the dashboard
+redis-lens              # the terminal UI: enter connects, a analyzes, ? lists the keys, ctrl-o opens the dashboard
 redis-lens --dashboard  # only the dashboard, opened in your browser
 redis-lens --terminal   # only the terminal UI, no dashboard
 ```
 
-From a clone, `make demo` starts a seeded Redis and Valkey in Docker to try it on.
+From a clone, `make demo` starts a seeded Redis and Valkey in Docker to try it on, and `make demo-traffic` keeps them busy with reads, writes and updates so the live screens move. Use the `demo-admin` connection to try edits and deletes.
 
 ## Contributing
 

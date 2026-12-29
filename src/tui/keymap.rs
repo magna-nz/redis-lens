@@ -151,6 +151,13 @@ pub struct KeyHelp {
 }
 
 impl KeyHelp {
+    /// Whether running it can lose data: the delete keys (`d` `D`: Delete, Delete key,
+    /// Delete all, End a connection, Reset the slow log, Drop an index) and Trim on a
+    /// stream. The Actions menu and Go to draw these in the danger colour.
+    pub fn destroys(&self) -> bool {
+        matches!(self.verb, Verb::Delete | Verb::DeleteParent) || self.label == "Trim"
+    }
+
     /// The same row in menu group `g`.
     const fn in_group(self, g: Group) -> Self {
         KeyHelp { group: g, ..self }
@@ -261,10 +268,10 @@ const DATABASES_KEY: KeyHelp = k(
 const DASHBOARD_KEY: KeyHelp = k(
     Verb::Dashboard,
     "ctrl-o",
-    "ctrl-o",
+    "^O",
     "Dashboard",
     "Open the web dashboard in your browser",
-    false,
+    true,
 );
 
 /// `w` from every screen: on Connections for the selected profile, elsewhere for the
@@ -395,13 +402,24 @@ const ENDS: KeyHelp = k(
     "Jump to the first or last row",
     false,
 );
+/// `tab` on a panel: one ring through every area and panel (`App::tab_ring_key`).
 const PANEL: KeyHelp = k(
     Verb::Panel,
     "tab shift-tab",
     "tab",
-    "Next panel",
-    "Next or previous panel, nothing else",
+    "Next",
+    "Next or previous panel or area, in one ring",
     true,
+);
+/// `tab` on an area without panels (Connections, Overview, Pub/Sub): the same ring.
+/// Never in a footer.
+const AREA_TAB: KeyHelp = k(
+    Verb::Panel,
+    "tab shift-tab",
+    "tab",
+    "Next",
+    "Next or previous area or panel once a connect starts",
+    false,
 );
 const COPY_PATTERN: KeyHelp = k(
     Verb::Copy,
@@ -475,10 +493,11 @@ const BULK_TTL_HELP: &str = "Set a TTL on every key of the pattern (writes)";
 /// `D` on the key list and `d` on Patterns: the bulk delete of a pattern.
 const BULK_DELETE_HELP: &str = "Delete every key of the pattern (writes)";
 
-static CONNECTIONS: [KeyHelp; 8] = [
+static CONNECTIONS: [KeyHelp; 9] = [
     MOVE,
     PAGE,
     ENDS,
+    AREA_TAB,
     k(
         Verb::Open,
         "enter",
@@ -507,7 +526,7 @@ static CONNECTIONS: [KeyHelp; 8] = [
     ),
 ];
 
-static OVERVIEW: [KeyHelp; 9] = [
+static OVERVIEW: [KeyHelp; 10] = [
     k(
         Verb::Analyze,
         "a",
@@ -519,6 +538,7 @@ static OVERVIEW: [KeyHelp; 9] = [
     MOVE,
     PAGE,
     ENDS,
+    AREA_TAB,
     k(
         Verb::Open,
         "enter",
@@ -1076,10 +1096,11 @@ static STREAMS: [KeyHelp; 17] = [
     .in_group(Group::Row),
 ];
 
-static PUBSUB: [KeyHelp; 13] = [
+static PUBSUB: [KeyHelp; 14] = [
     MOVE,
     PAGE,
     ENDS,
+    AREA_TAB,
     k(
         Verb::Open,
         "enter",
@@ -1340,6 +1361,9 @@ pub struct FooterCtx {
     /// One level down inside the screen: a group's connections on Clients, a stream's
     /// entries, a Search result. The footer shows the way back.
     pub drill: bool,
+    /// The web dashboard is running, so `ctrl-o` has something to open (it is off with
+    /// `--terminal`, or when its port was taken).
+    pub dashboard: bool,
     /// Pub/Sub: a live tail is open.
     pub tail: bool,
     /// A key's value has a list of items (`→` moves into the value pane).
@@ -1445,8 +1469,19 @@ pub fn footer(screen: Screen, c: FooterCtx) -> Vec<(&'static str, &'static str)>
 /// connecting too. `ctrl-f` and `:` are not there: they still work, and `?` and Go to
 /// list them.
 pub fn footer_right() -> Vec<(&'static str, &'static str)> {
-    [".", "ctrl-k", "?"]
-        .iter()
+    footer_right_for(false)
+}
+
+/// [`footer_right`], with `^O Dashboard` first while the web dashboard runs: it is the
+/// one key a newcomer has no other way to find, so it is shown, and it is the first to
+/// go when the footer is tight.
+pub fn footer_right_for(dashboard: bool) -> Vec<(&'static str, &'static str)> {
+    let keys: &[&str] = if dashboard {
+        &["ctrl-o", ".", "ctrl-k", "?"]
+    } else {
+        &[".", "ctrl-k", "?"]
+    };
+    keys.iter()
         .map(|k| find_key(Screen::Connections, k))
         .collect()
 }
@@ -1455,18 +1490,19 @@ pub fn footer_right() -> Vec<(&'static str, &'static str)> {
 pub type Hint = (&'static str, &'static str);
 
 /// The footer as drawn `w` columns wide: [`footer`] and [`footer_right`], four columns
-/// apart at least. When they do not all fit, `. Actions` goes first, then `^K Go to`
+/// apart at least. When they do not all fit, `^O Dashboard` (shown only while the
+/// dashboard runs) goes first, then `. Actions`, then `^K Go to`
 /// (`?` lists both), then the screen's keys from the end, so its first, most important
 /// ones stay, and its way back (`esc`) last of all; `?` stays while anything fits.
 /// From 100 columns on nothing is left out.
 pub fn footer_fit(screen: Screen, c: FooterCtx, w: usize) -> (Vec<Hint>, Vec<Hint>) {
     let mut left = footer(screen, c);
-    let mut right = footer_right();
+    let mut right = footer_right_for(c.dashboard);
     let fits = |l: &[(&str, &str)], r: &[(&str, &str)]| {
         let rw = footer_right_width(r);
         footer_width(l) + if rw == 0 { 0 } else { 4 + rw } <= w
     };
-    for drop in [".", "^K"] {
+    for drop in ["^O", ".", "^K"] {
         if !fits(&left, &right) {
             right.retain(|(k, _)| *k != drop);
         }
@@ -1693,6 +1729,8 @@ mod tests {
                     item: on(11),
                     more: on(12),
                     empty: on(13),
+                    // The left side does not depend on it: its own test covers it.
+                    dashboard: false,
                 }
             })
             .collect()
@@ -1769,11 +1807,11 @@ mod tests {
         // Browse footers show how to reach Streams and Search.
         assert_eq!(
             names(Screen::Patterns, connected),
-            ["Move", "Open", "Filter", "Analyze", "Next panel"]
+            ["Move", "Open", "Filter", "Analyze", "Next"]
         );
         assert_eq!(
             names(Screen::Patterns, analyzed),
-            ["Move", "Open", "Filter", "Sort", "Next panel"]
+            ["Move", "Open", "Filter", "Sort", "Next"]
         );
         assert_eq!(
             names(
@@ -1844,26 +1882,26 @@ mod tests {
         );
         assert_eq!(
             names(Screen::Ttl, analyzed),
-            ["Move", "Next panel", "Copy", "Analyze", "Save"]
+            ["Move", "Next", "Copy", "Analyze", "Save"]
         );
-        assert_eq!(names(Screen::Ttl, connected), ["Analyze", "Next panel"]);
+        assert_eq!(names(Screen::Ttl, connected), ["Analyze", "Next"]);
         // Before an analysis there are no streams yet: `a` analyzes.
-        assert_eq!(names(Screen::Streams, connected), ["Analyze", "Next panel"]);
+        assert_eq!(names(Screen::Streams, connected), ["Analyze", "Next"]);
         assert_eq!(
             names(Screen::Streams, analyzed),
-            ["Move", "Details", "Entries", "Next panel"]
+            ["Move", "Details", "Entries", "Next"]
         );
         assert_eq!(
             names(Screen::Search, connected),
-            ["Move", "Details", "Query", "Open", "Next panel"]
+            ["Move", "Details", "Query", "Open", "Next"]
         );
         assert_eq!(
             names(Screen::Nodes, analyzed),
-            ["Move", "This node only", "Next panel"]
+            ["Move", "This node only", "Next"]
         );
         assert_eq!(
             names(Screen::Search, FooterCtx::default()),
-            ["Next panel", "Connections"]
+            ["Next", "Connections"]
         );
         assert_eq!(names(Screen::PubSub, FooterCtx::default()), ["Connections"]);
         assert_eq!(
@@ -2077,13 +2115,89 @@ mod tests {
         assert!(!bound(Screen::Connections, "a"));
     }
 
-    /// `tab` is in the table exactly where it does something: on the screens of an
-    /// area with panels, where it switches panels and nothing else.
+    /// `tab` is in the table on every screen, as it goes through the ring of every
+    /// area and panel: the panel row on an area with panels, the area row (never in a
+    /// footer) on the others.
     #[test]
-    fn tab_is_listed_on_every_panel_and_only_there() {
+    fn tab_is_listed_on_every_screen() {
         for s in Screen::ALL {
-            let listed = for_screen(s).iter().any(|h| h.keys == "tab shift-tab");
-            assert_eq!(listed, s.area().has_panels(), "{}", s.title());
+            let rows: Vec<_> = for_screen(s)
+                .iter()
+                .filter(|h| h.keys == "tab shift-tab")
+                .collect();
+            assert_eq!(rows.len(), 1, "{}", s.title());
+            let want = if s.area().has_panels() {
+                PANEL
+            } else {
+                AREA_TAB
+            };
+            assert_eq!(*rows[0], want, "{}", s.title());
+            assert_eq!(rows[0].label, "Next", "{}", s.title());
+            // No footer of an area without panels shows it.
+            if !s.area().has_panels() {
+                for c in contexts() {
+                    assert!(
+                        footer(s, c).iter().all(|(k, _)| *k != "tab"),
+                        "{} {c:?}",
+                        s.title()
+                    );
+                }
+            }
+        }
+    }
+
+    /// `^O Dashboard` is named in the footer only while the dashboard runs, comes first on
+    /// the right, and is the first thing dropped when the footer is tight: nothing else
+    /// moves for it.
+    #[test]
+    fn the_dashboard_hint_shows_only_while_it_runs_and_goes_first() {
+        let on = FooterCtx {
+            ready: true,
+            dashboard: true,
+            ..FooterCtx::default()
+        };
+        let off = FooterCtx {
+            dashboard: false,
+            ..on
+        };
+        assert_eq!(footer_right_for(true)[0], ("^O", "Dashboard"));
+        assert_eq!(footer_right_for(false), footer_right());
+        for v in Screen::ALL {
+            assert!(
+                footer_fit(v, on, 200).1.contains(&("^O", "Dashboard")),
+                "{}",
+                v.title()
+            );
+            assert!(
+                !footer_fit(v, off, 200).1.iter().any(|(k, _)| *k == "^O"),
+                "{}",
+                v.title()
+            );
+        }
+        let left = footer(Screen::KeyList, on);
+        let full = footer_width(&left) + 4 + footer_right_width(&footer_right_for(true));
+        assert_eq!(
+            footer_fit(Screen::KeyList, on, full),
+            (left.clone(), footer_right_for(true))
+        );
+        // One column short: `^O Dashboard` goes, and the rest is as it was.
+        assert_eq!(
+            footer_fit(Screen::KeyList, on, full - 1),
+            (left, footer_right())
+        );
+        // At any width, the way back and `?` are not lost for it.
+        for v in Screen::ALL {
+            for w in [60, 80, 100, 120] {
+                let (l, r) = footer_fit(v, on, w);
+                assert!(footer_width(&l) + 4 + footer_right_width(&r) <= w || r.is_empty());
+                let (l_off, _) = footer_fit(v, off, w);
+                assert_eq!(
+                    l,
+                    l_off,
+                    "{} at {w}: `^O` must not cost a screen key",
+                    v.title()
+                );
+            }
         }
     }
 
